@@ -17,5 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Architectus.McpServer\Architectus.McpServer.csproj" />
+    <!-- Exercita o listener do add-in sem carregar a API Autodesk nos testes. -->
+    <Compile Include="..\..\src\Architectus.RevitAddin\RevitHealthPipeServer.cs" Link="RevitHealthPipeServer.cs" />
   </ItemGroup>
 </Project>

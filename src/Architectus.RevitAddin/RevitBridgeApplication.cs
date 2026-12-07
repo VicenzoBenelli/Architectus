@@ -12,40 +12,83 @@ namespace Architectus.RevitAddin
     public sealed class RevitBridgeApplication : IExternalApplication
     {
         private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
+        private RevitHealthPipeServer? _healthPipe;
 
         public Result OnStartup(UIControlledApplication application)
         {
             try
             {
                 var timestamp = DateTimeOffset.Now;
-                var assembly = typeof(RevitBridgeApplication).Assembly;
                 var host = application.ControlledApplication;
                 using var process = Process.GetCurrentProcess();
                 var processVersion = ReadProcessVersion();
+                var session = new RevitSessionIdentity(
+                    Guid.NewGuid().ToString("D"),
+                    process.Id,
+                    process.ProcessName,
+                    timestamp.ToUniversalTime(),
+                    AddinMetadata.ProtocolVersion,
+                    AddinMetadata.AddinName,
+                    AddinMetadata.AddinId,
+                    host.VersionName,
+                    host.VersionNumber,
+                    host.SubVersionNumber,
+                    host.VersionBuild,
+                    host.Language.ToString(),
+                    processVersion?.FileVersion,
+                    processVersion?.ProductVersion);
+
+                WriteStartupEvidence(session, timestamp);
+                if (string.Equals(session.ProcessName, "Revit", StringComparison.OrdinalIgnoreCase))
+                {
+                    _healthPipe = new RevitHealthPipeServer(ProtocolInfo.ResolveHealthPipeName(), session);
+                }
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceError("Architectus Revit Bridge: falha ao iniciar a ponte de saúde. {0}", exception);
+            }
+
+            return Result.Succeeded;
+        }
+
+        public Result OnShutdown(UIControlledApplication application)
+        {
+            _healthPipe?.Dispose();
+            _healthPipe = null;
+            return Result.Succeeded;
+        }
+
+        private static void WriteStartupEvidence(RevitSessionIdentity session, DateTimeOffset timestamp)
+        {
+            try
+            {
+                var assembly = typeof(RevitBridgeApplication).Assembly;
                 var evidence = new
                 {
-                    addinName = AddinMetadata.AddinName,
-                    addinId = AddinMetadata.AddinId,
+                    addinName = session.AddinName,
+                    addinId = session.AddinId,
                     vendorId = AddinMetadata.VendorId,
                     component = ProtocolInfo.RevitAddinComponent,
-                    protocolVersion = AddinMetadata.ProtocolVersion,
+                    protocolVersion = session.ProtocolVersion,
                     assemblyPath = assembly.Location,
                     targetFramework = assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
                         .Single(attribute => attribute.Key == "TargetFramework").Value,
                     lifecycleEvent = "OnStartup",
+                    sessionId = session.SessionId,
                     revitHost = new
                     {
-                        versionName = host.VersionName,
-                        versionNumber = host.VersionNumber,
-                        subVersionNumber = host.SubVersionNumber,
-                        versionBuild = host.VersionBuild,
-                        language = host.Language.ToString(),
-                        processId = process.Id,
-                        fileVersion = processVersion?.FileVersion,
-                        productVersion = processVersion?.ProductVersion
+                        versionName = session.VersionName,
+                        versionNumber = session.VersionNumber,
+                        subVersionNumber = session.SubVersionNumber,
+                        versionBuild = session.VersionBuild,
+                        language = session.Language,
+                        processId = session.ProcessId,
+                        fileVersion = session.FileVersion,
+                        productVersion = session.ProductVersion
                     },
                     timestampLocal = timestamp.ToString("O"),
-                    timestampUtc = timestamp.ToUniversalTime().ToString("O")
+                    timestampUtc = session.StartedAtUtc.ToString("O")
                 };
 
                 var evidenceDirectory = Path.Combine(
@@ -71,13 +114,6 @@ namespace Architectus.RevitAddin
             {
                 Trace.TraceError("Architectus Revit Bridge: falha ao registrar OnStartup. {0}", exception);
             }
-
-            return Result.Succeeded;
-        }
-
-        public Result OnShutdown(UIControlledApplication application)
-        {
-            return Result.Succeeded;
         }
 
         private static FileVersionInfo? ReadProcessVersion()

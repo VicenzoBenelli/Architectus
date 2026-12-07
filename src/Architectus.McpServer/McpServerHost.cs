@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Threading;
 using System.Threading.Tasks;
 using Architectus.Contracts;
 using Microsoft.Extensions.DependencyInjection;
@@ -40,33 +41,38 @@ namespace Architectus.McpServer
             return builder.Build().RunAsync();
         }
 
-        public BridgeHealthStatus GetStartupStatus()
-        {
-            return new BridgeHealthStatus(
-                BridgeHealthState.Disconnected,
-                ProtocolInfo.ProtocolVersion,
-                DateTimeOffset.UtcNow,
-                "Revit bridge is disconnected.");
-        }
-
         [McpServerTool(Name = "architectus_health", ReadOnly = true, UseStructuredContent = true)]
         [Description("Reports whether the Architectus MCP server is operational and whether the Revit bridge is connected.")]
-        private HealthResult GetHealth()
+        internal async Task<HealthResult> GetHealthAsync(CancellationToken cancellationToken = default)
         {
-            var bridgeStatus = GetStartupStatus();
+            var session = await RevitHealthProbe.QueryAsync(cancellationToken);
+            var state = session is null ? BridgeHealthState.Disconnected : BridgeHealthState.Ready;
             return new HealthResult(
                 ComponentName,
-                bridgeStatus.ProtocolVersion,
+                ProtocolVersion,
                 "operational",
-                bridgeStatus.State == BridgeHealthState.Ready,
-                bridgeStatus.State.ToString());
+                state == BridgeHealthState.Ready,
+                state.ToString(),
+                session is null ? null : new SessionResult(
+                    session.SessionId, session.ProcessId, session.VersionName, session.SubVersionNumber,
+                    session.VersionBuild, session.ProductVersion, session.StartedAtUtc));
         }
 
-        private sealed record HealthResult(
+        internal sealed record HealthResult(
             string Component,
             string ProtocolVersion,
             string ServerStatus,
             bool RevitConnected,
-            string RevitBridgeState);
+            string RevitBridgeState,
+            SessionResult? RevitSession);
+
+        internal sealed record SessionResult(
+            string SessionId,
+            int ProcessId,
+            string VersionName,
+            string SubVersionNumber,
+            string VersionBuild,
+            string? ProductVersion,
+            DateTimeOffset StartedAtUtc);
     }
 }

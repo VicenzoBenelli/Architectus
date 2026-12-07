@@ -20,8 +20,8 @@ namespace Architectus.McpServer
 
                 if (string.Equals(flag, "--health", StringComparison.OrdinalIgnoreCase))
                 {
-                    var status = host.GetStartupStatus();
-                    Console.WriteLine($"component={host.ComponentName};protocol={status.ProtocolVersion};state={status.State}");
+                    var status = await host.GetHealthAsync();
+                    Console.WriteLine($"component={status.Component};protocol={status.ProtocolVersion};state={status.RevitBridgeState}");
                     return 0;
                 }
             }
