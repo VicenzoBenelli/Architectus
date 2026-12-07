@@ -1,10 +1,4 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
-<!--
-  Template de manifesto do add-in Revit.
-  Pendente: confirmar versão-alvo do Autodesk Revit, vincular RevitAPI/RevitAPIUI
-  e implementar a classe de entrada IExternalApplication antes de instalar em
-  %APPDATA%\Autodesk\Revit\Addins\<Versao>\Architectus.RevitAddin.addin.
--->
 <RevitAddIns>
   <AddIn Type="Application">
     <Name>Architectus Revit Bridge</Name>
@@ -13,5 +7,6 @@
     <FullClassName>Architectus.RevitAddin.RevitBridgeApplication</FullClassName>
     <VendorId>ARCH</VendorId>
     <VendorDescription>Architectus MCP</VendorDescription>
+    <AllowLoadIntoExistingSession>false</AllowLoadIntoExistingSession>
   </AddIn>
 </RevitAddIns>

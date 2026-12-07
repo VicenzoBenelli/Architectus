@@ -3,7 +3,7 @@ using Architectus.Contracts;
 namespace Architectus.RevitAddin
 {
     /// <summary>
-    /// Metadados estáticos do add-in para vinculação futura ao manifesto .addin e a IExternalApplication.
+    /// Identificação do add-in no manifesto e na evidência de inicialização.
     /// </summary>
     public static class AddinMetadata
     {
