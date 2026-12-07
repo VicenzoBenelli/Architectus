@@ -1,0 +1,19 @@
+# Build results
+[Bb]in/
+[Oo]bj/
+[Tt]est[Rr]esults/
+[Ll]og/
+[Ll]ogs/
+
+# Visual Studio / Rider / VS Code user state
+.vs/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# NuGet packages & local publish outputs
+*.nupkg
+*.snupkg
+publish/

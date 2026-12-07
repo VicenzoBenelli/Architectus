@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>Architectus.Contracts</RootNamespace>
+    <AssemblyName>Architectus.Contracts</AssemblyName>
+    <Description>Shared protocol and envelope contracts for Architectus.</Description>
+  </PropertyGroup>
+</Project>

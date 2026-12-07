@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!--
+      Decisão pendente: confirmar a versão-alvo do Autodesk Revit antes de vincular RevitAPI/RevitAPIUI.
+      - Revit 2021–2024: alterar TargetFramework para net48
+      - Revit 2025–2026: manter net8.0-windows
+    -->
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>Architectus.RevitAddin</RootNamespace>
+    <AssemblyName>Architectus.RevitAddin</AssemblyName>
+    <Description>In-process Revit add-in skeleton for Architectus (Autodesk references pending target Revit version).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Architectus.Contracts\Architectus.Contracts.csproj" />
+  </ItemGroup>
+</Project>
