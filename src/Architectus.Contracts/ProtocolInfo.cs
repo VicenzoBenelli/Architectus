@@ -14,10 +14,13 @@ namespace Architectus.Contracts
         public const string DefaultHealthPipeName = "Architectus.Revit.Health";
         public const string HealthPipeNameEnvironmentVariable = "ARCHITECTUS_HEALTH_PIPE_NAME";
 
-        // Uma consulta por conexão: ping fixo e resposta RevitSessionIdentity em JSON UTF-8,
-        // ambos terminados por LF. O limite da resposta inclui o delimitador.
+        // Um comando por conexão e uma resposta JSON UTF-8, ambos terminados por LF.
+        // Os limites das respostas incluem o delimitador.
         public const string HealthPing = "architectus_health\n";
         public const int MaxHealthResponseBytes = 4096;
+        public const string ActiveDocumentTool = "architectus_active_document";
+        public const string ActiveDocumentCommand = ActiveDocumentTool + "\n";
+        public const int MaxActiveDocumentResponseBytes = 4096;
 
         public static string ResolveHealthPipeName()
         {

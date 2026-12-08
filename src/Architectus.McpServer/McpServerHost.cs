@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Architectus.Contracts;
@@ -16,6 +17,10 @@ namespace Architectus.McpServer
     /// </summary>
     public sealed class McpServerHost
     {
+        private const int DefaultActiveDocumentTimeoutMs = 1800;
+        private const string ActiveDocumentTimeoutVariable = "ARCHITECTUS_ACTIVE_DOCUMENT_TIMEOUT_MS";
+        private static readonly byte[] ActiveDocumentCommand = Encoding.UTF8.GetBytes(ProtocolInfo.ActiveDocumentCommand);
+
         public string ComponentName => ProtocolInfo.McpServerComponent;
 
         public string ProtocolVersion => ProtocolInfo.ProtocolVersion;
@@ -56,6 +61,46 @@ namespace Architectus.McpServer
                 session is null ? null : new SessionResult(
                     session.SessionId, session.ProcessId, session.VersionName, session.SubVersionNumber,
                     session.VersionBuild, session.ProductVersion, session.StartedAtUtc));
+        }
+
+        [McpServerTool(Name = ProtocolInfo.ActiveDocumentTool, ReadOnly = true, UseStructuredContent = true)]
+        [Description("Reports the active Revit document title and whether it is a family, or why a document could not be reported.")]
+        internal async Task<ActiveDocumentResult> GetActiveDocumentAsync(CancellationToken cancellationToken = default)
+        {
+            int timeoutMs = int.TryParse(Environment.GetEnvironmentVariable(ActiveDocumentTimeoutVariable), out int configured)
+                && configured > 0 ? configured : DefaultActiveDocumentTimeoutMs;
+            var (connected, snapshot) = await RevitPipeClient.QueryAsync<RevitActiveDocumentSnapshot>(
+                ActiveDocumentCommand, ProtocolInfo.MaxActiveDocumentResponseBytes, timeoutMs, cancellationToken);
+
+            if (snapshot is null)
+            {
+                return connected ? ActiveDocumentResult.Unavailable : ActiveDocumentResult.Disconnected;
+            }
+
+            if (!ProtocolInfo.IsCompatibleVersion(snapshot.ProtocolVersion))
+            {
+                return ActiveDocumentResult.Disconnected;
+            }
+
+            return snapshot switch
+            {
+                { State: RevitActiveDocumentSnapshot.ActiveState, Title: not null, IsFamily: not null } =>
+                    new(snapshot.State, snapshot.Title, snapshot.IsFamily, null),
+                { State: RevitActiveDocumentSnapshot.NoActiveState, Title: null, IsFamily: null } =>
+                    new(snapshot.State, null, null, null),
+                { State: RevitActiveDocumentSnapshot.UnavailableState, Title: null, IsFamily: null } =>
+                    ActiveDocumentResult.Unavailable,
+                _ => ActiveDocumentResult.Disconnected
+            };
+        }
+
+        internal sealed record ActiveDocumentResult(string State, string? Title, bool? IsFamily, string? Message)
+        {
+            public static ActiveDocumentResult Disconnected { get; } = new("Disconnected", null, null, null);
+
+            public static ActiveDocumentResult Unavailable { get; } = new(
+                RevitActiveDocumentSnapshot.UnavailableState, null, null,
+                "The active document could not be queried at this time.");
         }
 
         internal sealed record HealthResult(

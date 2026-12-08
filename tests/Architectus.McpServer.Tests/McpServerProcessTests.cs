@@ -16,7 +16,7 @@ using Xunit.Abstractions;
 
 namespace Architectus.McpServer.Tests
 {
-    public sealed class McpServerProcessTests(ITestOutputHelper output)
+    public sealed partial class McpServerProcessTests(ITestOutputHelper output)
     {
         private const string PipeNameVariable = "ARCHITECTUS_HEALTH_PIPE_NAME";
         private const string TimeoutVariable = "ARCHITECTUS_HEALTH_TIMEOUT_MS";
@@ -39,10 +39,14 @@ namespace Architectus.McpServer.Tests
             Assert.Equal(ProtocolInfo.McpServerComponent, client.ServerInfo.Name);
             output.WriteLine($"initialize: {client.ServerInfo.Name}");
 
-            var tool = Assert.Single(await client.ListToolsAsync(cancellationToken: timeout.Token));
-            Assert.Equal(HealthTool, tool.Name);
-            Assert.True(tool.ProtocolTool.Annotations?.ReadOnlyHint);
-            output.WriteLine($"tools/list: {tool.Name}, readOnlyHint=true");
+            var tools = await client.ListToolsAsync(cancellationToken: timeout.Token);
+            Assert.Equal(new[] { ActiveDocumentTool, HealthTool }, tools.Select(tool => tool.Name).Order());
+            foreach (var tool in tools)
+            {
+                Assert.True(tool.ProtocolTool.Annotations?.ReadOnlyHint);
+                Assert.NotNull(tool.ProtocolTool.OutputSchema);
+                output.WriteLine($"tools/list: {tool.Name}, readOnlyHint=true");
+            }
 
             AssertDisconnected(await CallHealthAsync(client, timeout.Token));
         }
@@ -169,7 +173,8 @@ namespace Architectus.McpServer.Tests
             await reply;
         }
 
-        private async Task<McpClient> StartMcpAsync(CancellationToken cancellationToken, int pipeTimeoutMs = 750)
+        private async Task<McpClient> StartMcpAsync(
+            CancellationToken cancellationToken, int pipeTimeoutMs = 750, int documentTimeoutMs = 1800)
         {
             var transport = new StdioClientTransport(new StdioClientTransportOptions
             {
@@ -178,7 +183,9 @@ namespace Architectus.McpServer.Tests
                 EnvironmentVariables = new Dictionary<string, string?>
                 {
                     [PipeNameVariable] = _pipeName,
-                    [TimeoutVariable] = pipeTimeoutMs.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    [TimeoutVariable] = pipeTimeoutMs.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["ARCHITECTUS_ACTIVE_DOCUMENT_TIMEOUT_MS"] =
+                        documentTimeoutMs.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 },
                 StandardErrorLines = line => output.WriteLine($"stderr: {line}")
             });

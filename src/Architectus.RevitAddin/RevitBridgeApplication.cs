@@ -12,7 +12,7 @@ namespace Architectus.RevitAddin
     public sealed class RevitBridgeApplication : IExternalApplication
     {
         private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
-        private RevitHealthPipeServer? _healthPipe;
+        private RevitBridgeSession? _bridge;
 
         public Result OnStartup(UIControlledApplication application)
         {
@@ -41,12 +41,13 @@ namespace Architectus.RevitAddin
                 WriteStartupEvidence(session, timestamp);
                 if (string.Equals(session.ProcessName, "Revit", StringComparison.OrdinalIgnoreCase))
                 {
-                    _healthPipe = new RevitHealthPipeServer(ProtocolInfo.ResolveHealthPipeName(), session);
+                    _bridge = new RevitBridgeSession(
+                        ProtocolInfo.ResolveHealthPipeName(), session, static () => new RevitActiveDocumentQuery());
                 }
             }
             catch (Exception exception)
             {
-                Trace.TraceError("Architectus Revit Bridge: falha ao iniciar a ponte de saúde. {0}", exception);
+                Trace.TraceError("Architectus Revit Bridge: falha ao iniciar a ponte. {0}", exception);
             }
 
             return Result.Succeeded;
@@ -54,8 +55,15 @@ namespace Architectus.RevitAddin
 
         public Result OnShutdown(UIControlledApplication application)
         {
-            _healthPipe?.Dispose();
-            _healthPipe = null;
+            try
+            {
+                _bridge?.Dispose();
+            }
+            finally
+            {
+                _bridge = null;
+            }
+
             return Result.Succeeded;
         }
 
