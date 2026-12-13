@@ -40,7 +40,7 @@ namespace Architectus.McpServer.Tests
             output.WriteLine($"initialize: {client.ServerInfo.Name}");
 
             var tools = await client.ListToolsAsync(cancellationToken: timeout.Token);
-            Assert.Equal(new[] { ActiveDocumentTool, HealthTool }, tools.Select(tool => tool.Name).Order());
+            Assert.Equal(new[] { ActiveDocumentTool, HealthTool, ProtocolInfo.ListLevelsTool }, tools.Select(tool => tool.Name).Order());
             foreach (var tool in tools)
             {
                 Assert.True(tool.ProtocolTool.Annotations?.ReadOnlyHint);
@@ -174,7 +174,7 @@ namespace Architectus.McpServer.Tests
         }
 
         private async Task<McpClient> StartMcpAsync(
-            CancellationToken cancellationToken, int pipeTimeoutMs = 750, int documentTimeoutMs = 1800)
+            CancellationToken cancellationToken, int pipeTimeoutMs = 750, int documentTimeoutMs = 1800, int levelsTimeoutMs = 1800)
         {
             var transport = new StdioClientTransport(new StdioClientTransportOptions
             {
@@ -185,7 +185,9 @@ namespace Architectus.McpServer.Tests
                     [PipeNameVariable] = _pipeName,
                     [TimeoutVariable] = pipeTimeoutMs.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["ARCHITECTUS_ACTIVE_DOCUMENT_TIMEOUT_MS"] =
-                        documentTimeoutMs.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        documentTimeoutMs.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["ARCHITECTUS_LIST_LEVELS_TIMEOUT_MS"] =
+                        levelsTimeoutMs.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 },
                 StandardErrorLines = line => output.WriteLine($"stderr: {line}")
             });

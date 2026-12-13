@@ -13,23 +13,30 @@ namespace Architectus.RevitAddin
 {
     internal sealed class RevitHealthPipeServer : IDisposable
     {
-        private const int ListenerCount = 4;
-        private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(1);
+        private const int ListenerCount = 9;
+        private const int MaxLevelsConcurrent = 5;
+        private const int MaxDocumentsConcurrent = 3;
+        private static readonly TimeSpan RequestTimeout = TimeSpan.FromMilliseconds(ProtocolInfo.DefaultListLevelsTimeoutMs);
         private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(1);
         private static readonly byte[] HealthCommand = Encoding.UTF8.GetBytes(ProtocolInfo.HealthPing);
         private static readonly byte[] DocumentCommand = Encoding.UTF8.GetBytes(ProtocolInfo.ActiveDocumentCommand);
+        private static readonly byte[] LevelsCommand = Encoding.UTF8.GetBytes(ProtocolInfo.ListLevelsCommand);
         private static readonly byte[] DocumentUnavailable = Encode(RevitActiveDocumentSnapshot.Unavailable);
+        private static readonly byte[] LevelsUnavailable = Encode(RevitLevelsSnapshot.Unavailable);
 
         private readonly CancellationTokenSource _stop = new();
         private readonly HashSet<NamedPipeServerStream> _streams = new();
         private readonly Func<CancellationToken, Task<RevitActiveDocumentSnapshot>>? _queryDocument;
-        private readonly SemaphoreSlim _documentSlots = new(ListenerCount - 1);
+        private readonly Func<CancellationToken, Task<RevitLevelsSnapshot>>? _queryLevels;
+        private readonly SemaphoreSlim _documentSlots = new(MaxDocumentsConcurrent);
+        private readonly SemaphoreSlim _levelsSlots = new(MaxLevelsConcurrent);
         private readonly Task _completion;
         private bool _disposed;
 
         public RevitHealthPipeServer(
             string pipeName, RevitSessionIdentity session,
-            Func<CancellationToken, Task<RevitActiveDocumentSnapshot>>? queryDocument = null)
+            Func<CancellationToken, Task<RevitActiveDocumentSnapshot>>? queryDocument = null,
+            Func<CancellationToken, Task<RevitLevelsSnapshot>>? queryLevels = null)
         {
             byte[] reply = Encode(session);
             if (reply.Length > ProtocolInfo.MaxHealthResponseBytes)
@@ -38,6 +45,7 @@ namespace Architectus.RevitAddin
             }
 
             _queryDocument = queryDocument;
+            _queryLevels = queryLevels;
             var token = _stop.Token;
             var listeners = new Task[ListenerCount];
             for (int i = 0; i < listeners.Length; i++)
@@ -121,6 +129,7 @@ namespace Architectus.RevitAddin
         private void DisposeListenerResources()
         {
             _documentSlots.Dispose();
+            _levelsSlots.Dispose();
             _stop.Dispose();
         }
 
@@ -129,44 +138,98 @@ namespace Architectus.RevitAddin
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stopping);
             deadline.CancelAfter(RequestTimeout);
             await pipe.ReadExactlyAsync(request.AsMemory(0, HealthCommand.Length), deadline.Token);
-            if (request.AsSpan(0, HealthCommand.Length).SequenceEqual(HealthCommand))
+            var prefix = request.AsSpan(0, HealthCommand.Length);
+
+            if (prefix.SequenceEqual(HealthCommand))
             {
                 await pipe.WriteAsync(health, deadline.Token);
                 return;
             }
 
-            if (!request.AsSpan(0, HealthCommand.Length).SequenceEqual(DocumentCommand.AsSpan(0, HealthCommand.Length)))
+            // Verificar se é comando de documento (architectus_active_document)
+            if (prefix.SequenceEqual(DocumentCommand.AsSpan(0, HealthCommand.Length)))
             {
+                int remainingDocument = DocumentCommand.Length - HealthCommand.Length;
+                await pipe.ReadExactlyAsync(request.AsMemory(HealthCommand.Length, remainingDocument), deadline.Token);
+                if (request.AsSpan(0, DocumentCommand.Length).SequenceEqual(DocumentCommand))
+                {
+                    var reply = await GetDocumentReplyAsync(deadline.Token);
+                    using var writeDeadline = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+                    writeDeadline.CancelAfter(RequestTimeout);
+                    await pipe.WriteAsync(reply, writeDeadline.Token);
+                }
                 return;
             }
 
-            await pipe.ReadExactlyAsync(request.AsMemory(HealthCommand.Length), deadline.Token);
-            if (request.AsSpan().SequenceEqual(DocumentCommand))
+            // Verificar se é comando de níveis (architectus_list_levels)
+            if (prefix.SequenceEqual(LevelsCommand.AsSpan(0, HealthCommand.Length)))
             {
-                var reply = await GetDocumentReplyAsync(stopping);
-                // A espera da UI tem seu próprio prazo. Reserve um novo prazo para escrever a resposta.
-                using var writeDeadline = CancellationTokenSource.CreateLinkedTokenSource(stopping);
-                writeDeadline.CancelAfter(RequestTimeout);
-                await pipe.WriteAsync(reply, writeDeadline.Token);
+                int remainingLevels = LevelsCommand.Length - HealthCommand.Length;
+                await pipe.ReadExactlyAsync(request.AsMemory(HealthCommand.Length, remainingLevels), deadline.Token);
+                if (request.AsSpan(0, LevelsCommand.Length).SequenceEqual(LevelsCommand))
+                {
+                    var reply = await GetLevelsReplyAsync(deadline.Token);
+                    using var writeDeadline = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+                    writeDeadline.CancelAfter(RequestTimeout);
+                    await pipe.WriteAsync(reply, writeDeadline.Token);
+                }
+                return;
             }
         }
 
         private async Task<byte[]> GetDocumentReplyAsync(CancellationToken stopping)
         {
-            // Preserve um listener para a saúde mesmo com várias consultas aguardando a UI.
-            if (_queryDocument is null || !_documentSlots.Wait(0, stopping))
+            if (_queryDocument is null)
+            {
+                return DocumentUnavailable;
+            }
+
+            if (!_documentSlots.Wait(0, stopping))
             {
                 return DocumentUnavailable;
             }
 
             try
             {
-                var reply = Encode(await _queryDocument(stopping));
+                var snapshot = await _queryDocument(stopping);
+                var reply = Encode(snapshot);
                 return reply.Length <= ProtocolInfo.MaxActiveDocumentResponseBytes ? reply : DocumentUnavailable;
+            }
+            catch
+            {
+                return DocumentUnavailable;
             }
             finally
             {
                 _documentSlots.Release();
+            }
+        }
+
+        private async Task<byte[]> GetLevelsReplyAsync(CancellationToken stopping)
+        {
+            if (_queryLevels is null)
+            {
+                return LevelsUnavailable;
+            }
+
+            if (!_levelsSlots.Wait(0, stopping))
+            {
+                return LevelsUnavailable;
+            }
+
+            try
+            {
+                var snapshot = await _queryLevels(stopping);
+                var reply = Encode(snapshot);
+                return reply.Length <= ProtocolInfo.MaxListLevelsResponseBytes ? reply : LevelsUnavailable;
+            }
+            catch
+            {
+                return LevelsUnavailable;
+            }
+            finally
+            {
+                _levelsSlots.Release();
             }
         }
 

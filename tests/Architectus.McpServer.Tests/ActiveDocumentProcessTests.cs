@@ -31,7 +31,9 @@ namespace Architectus.McpServer.Tests
             try
             {
                 using var bridge = new RevitBridgeSession(
-                    _pipeName, session, () => throw new InvalidOperationException(failure));
+                    _pipeName, session,
+                    () => throw new InvalidOperationException(failure),
+                    (_, _) => throw new InvalidOperationException(failure));
 
                 var health = await CallHealthAsync(client, timeout.Token);
                 AssertReady(health, session.SessionId, session.ProcessId);

@@ -42,7 +42,10 @@ namespace Architectus.RevitAddin
                 if (string.Equals(session.ProcessName, "Revit", StringComparison.OrdinalIgnoreCase))
                 {
                     _bridge = new RevitBridgeSession(
-                        ProtocolInfo.ResolveHealthPipeName(), session, static () => new RevitActiveDocumentQuery());
+                        ProtocolInfo.ResolveHealthPipeName(),
+                        session,
+                        static () => new RevitActiveDocumentQuery(),
+                        static (sid, pid) => new RevitLevelQuery(sid, pid));
                 }
             }
             catch (Exception exception)

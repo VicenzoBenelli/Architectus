@@ -21,6 +21,11 @@ namespace Architectus.Contracts
         public const string ActiveDocumentTool = "architectus_active_document";
         public const string ActiveDocumentCommand = ActiveDocumentTool + "\n";
         public const int MaxActiveDocumentResponseBytes = 4096;
+        public const string ListLevelsTool = "architectus_list_levels";
+        public const string ListLevelsCommand = ListLevelsTool + "\n";
+        public const int MaxListLevelsResponseBytes = 8192;
+        public const int DefaultListLevelsTimeoutMs = 1800;
+        public const string ListLevelsTimeoutVariable = "ARCHITECTUS_LIST_LEVELS_TIMEOUT_MS";
 
         public static string ResolveHealthPipeName()
         {
